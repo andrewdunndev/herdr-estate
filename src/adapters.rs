@@ -63,14 +63,34 @@ pub fn opencode_session_id(conversation_id: &str) -> String {
     format!("ses_{hex}")
 }
 
+// opencode has no system-prompt-file flag, so a fresh session is opened with
+// a one-line `--prompt` that points the model at the composed prompt file. A
+// resumed session already holds that instruction and is not told again.
+fn opencode_context_prompt(prompt_file: &Path) -> String {
+    format!(
+        "Read {} before anything else; it is this session's context.",
+        prompt_file.display()
+    )
+}
+
 // Owner header, effort, MCP servers and extra directories come from the
-// project's opencode.json, so only the session and explicit kind flags go here.
-pub fn opencode_argv(campaign: &Campaign, conversation_id: &str) -> Vec<String> {
+// project's opencode.json, so only the session, the context prompt and
+// explicit kind flags go here.
+pub fn opencode_argv(
+    campaign: &Campaign,
+    verb: Verb,
+    conversation_id: &str,
+    prompt_file: Option<&Path>,
+) -> Vec<String> {
     let mut argv = vec![
         "opencode".to_string(),
         "--session".to_string(),
         opencode_session_id(conversation_id),
     ];
+    if let (Verb::Fresh, Some(pf)) = (verb, prompt_file) {
+        argv.push("--prompt".to_string());
+        argv.push(opencode_context_prompt(pf));
+    }
     argv.extend(kind_flags_argv(campaign));
     argv
 }
@@ -83,7 +103,7 @@ pub fn build_argv(
 ) -> Vec<String> {
     match &campaign.kind {
         AgentKind::Claude => claude_argv(campaign, verb, conversation_id, prompt_file),
-        AgentKind::Opencode => opencode_argv(campaign, conversation_id),
+        AgentKind::Opencode => opencode_argv(campaign, verb, conversation_id, prompt_file),
         AgentKind::Other(name) => {
             eprintln!(
                 "herdr-estate: no adapter for agent kind '{name}', starting with no mapped flags"
@@ -291,19 +311,49 @@ mod tests {
     }
 
     #[test]
-    fn opencode_fresh_and_resume_name_the_same_session() {
+    fn opencode_fresh_points_the_model_at_the_prompt_file() {
         let id = "3f9c2b7e-11aa-42bb-9cde-0123456789ab";
-        let fresh = build_argv(&opencode_campaign(), Verb::Fresh, id, None);
-        let resume = build_argv(&opencode_campaign(), Verb::Resume, id, None);
+        let argv = build_argv(
+            &opencode_campaign(),
+            Verb::Fresh,
+            id,
+            Some(Path::new("/tmp/p.md")),
+        );
         assert_eq!(
-            fresh,
+            argv,
+            [
+                "opencode",
+                "--session",
+                "ses_3f9c2b7e11aa42bb9cde0123456789ab",
+                "--prompt",
+                "Read /tmp/p.md before anything else; it is this session's context.",
+            ]
+        );
+    }
+
+    #[test]
+    fn opencode_resume_names_the_same_session_and_sends_no_prompt() {
+        let id = "3f9c2b7e-11aa-42bb-9cde-0123456789ab";
+        let resume = build_argv(
+            &opencode_campaign(),
+            Verb::Resume,
+            id,
+            Some(Path::new("/tmp/p.md")),
+        );
+        assert_eq!(
+            resume,
             [
                 "opencode",
                 "--session",
                 "ses_3f9c2b7e11aa42bb9cde0123456789ab"
             ]
         );
-        assert_eq!(fresh, resume);
+    }
+
+    #[test]
+    fn opencode_fresh_without_a_prompt_file_sends_no_prompt() {
+        let argv = build_argv(&opencode_campaign(), Verb::Fresh, "x", None);
+        assert_eq!(argv, ["opencode", "--session", "ses_x"]);
     }
 
     #[test]

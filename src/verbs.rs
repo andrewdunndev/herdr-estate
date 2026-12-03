@@ -3381,22 +3381,33 @@ mod tests {
     }
 
     #[test]
-    fn fresh_on_opencode_launches_the_session_it_records() {
+    fn fresh_on_opencode_launches_the_session_it_records_with_the_prompt_file_named() {
         let f = make_fixture("opencode");
         f.fake.set_response(0, empty_list(), 0);
         f.fake.set_response(1, CREATE_OK, 0);
         f.fake.set_response(2, r#"{"result": {}}"#, 0);
         assert_eq!(fresh(&f.estates, "home/garden", false).unwrap(), 0);
         let recorded = continuity::latest_conversation(&f.cdir).unwrap();
+        let prompt_file = prompt::prompt_path("home", "garden");
+        assert!(std::fs::read_to_string(&prompt_file)
+            .unwrap()
+            .starts_with("## This session\n\nAddress: `home/garden`."));
         let start = f.fake.argv(2);
         let sep = start.iter().position(|a| a == "--").unwrap();
         assert_eq!(
             start[sep + 1..],
             [
                 "--session".to_string(),
-                adapters::opencode_session_id(&recorded)
+                adapters::opencode_session_id(&recorded),
+                "--prompt".to_string(),
+                format!(
+                    "Read {} before anything else; it is this session's context.",
+                    prompt_file.display()
+                ),
             ]
         );
+        let typed = format!("opencode {}", shlex_join(&start[sep + 1..]));
+        assert!(typed.len() < 1024, "{} bytes", typed.len());
     }
 
     #[test]
