@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 - 2026-12-03
 
 - `agent: opencode` in a campaign.md, or `agent = "opencode"` on an
   estate row, now launches opencode with `--session ses_<id>`, where the
