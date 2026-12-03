@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- `agent: opencode` in a campaign.md, or `agent = "opencode"` on an
+  estate row, now launches opencode with `--session ses_<id>`, where the
+  id is derived from the conversation id the session log already
+  records. `fresh` starts that session and `resume` reopens it, so each
+  campaign keeps its own opencode session even when several share the
+  estate root, and no state beyond `sessions.log` is kept. opencode
+  creates the session when it is absent. The Claude-only guards (a
+  recorded transcript, and the live-session registry under `~/.claude`)
+  are skipped for opencode. The owner header, effort, MCP servers and
+  extra directories are not passed; they come from the project's
+  opencode.json. A kind block such as `[estate.home.opencode]` still
+  passes its flags through, so `auto = true` becomes `--auto`.
 - Removed the campaign `worktree` table, with the worktrees herdr-estate
   made for it. A `worktree:` key left in a campaign.md is ignored like
   any other unknown key; the agent starts in the estate root.

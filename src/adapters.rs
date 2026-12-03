@@ -51,6 +51,30 @@ pub fn claude_argv(
     argv
 }
 
+// opencode accepts `--session <id>` to continue a session or create it when
+// absent, and requires the id to start with `ses`. The recorded conversation
+// id is a uuid, so the same id derives the same opencode session on every
+// launch and the session log needs nothing opencode-specific.
+pub fn opencode_session_id(conversation_id: &str) -> String {
+    if conversation_id.starts_with("ses_") {
+        return conversation_id.to_string();
+    }
+    let hex: String = conversation_id.chars().filter(|c| *c != '-').collect();
+    format!("ses_{hex}")
+}
+
+// Owner header, effort, MCP servers and extra directories come from the
+// project's opencode.json, so only the session and explicit kind flags go here.
+pub fn opencode_argv(campaign: &Campaign, conversation_id: &str) -> Vec<String> {
+    let mut argv = vec![
+        "opencode".to_string(),
+        "--session".to_string(),
+        opencode_session_id(conversation_id),
+    ];
+    argv.extend(kind_flags_argv(campaign));
+    argv
+}
+
 pub fn build_argv(
     campaign: &Campaign,
     verb: Verb,
@@ -59,6 +83,7 @@ pub fn build_argv(
 ) -> Vec<String> {
     match &campaign.kind {
         AgentKind::Claude => claude_argv(campaign, verb, conversation_id, prompt_file),
+        AgentKind::Opencode => opencode_argv(campaign, conversation_id),
         AgentKind::Other(name) => {
             eprintln!(
                 "herdr-estate: no adapter for agent kind '{name}', starting with no mapped flags"
@@ -180,9 +205,9 @@ mod tests {
     #[test]
     fn no_adapter_warns_and_returns_bare_kind() {
         let mut c = campaign();
-        c.kind = AgentKind::Other("opencode".to_string());
+        c.kind = AgentKind::Other("codex".to_string());
         let argv = build_argv(&c, Verb::Fresh, "S", None);
-        assert_eq!(argv, ["opencode"]);
+        assert_eq!(argv, ["codex"]);
     }
 
     #[test]
@@ -190,6 +215,126 @@ mod tests {
         let c = campaign();
         let argv = build_argv(&c, Verb::Resume, "S", None);
         assert_eq!(argv[0], "claude");
+    }
+
+    fn claude_representative() -> Campaign {
+        let mut c = campaign();
+        c.add_dirs = vec![PathBuf::from("/a")];
+        c.kind_flags
+            .insert("remote-control".to_string(), Scalar::Bool(true));
+        c.kind_flags.insert(
+            "mcp-config".to_string(),
+            Scalar::Str(".mcp.json".to_string()),
+        );
+        c
+    }
+
+    #[test]
+    fn claude_resume_argv_is_exact_through_build_argv() {
+        let argv = build_argv(
+            &claude_representative(),
+            Verb::Resume,
+            "3f9c2b7e-11aa-42bb-9cde-0123456789ab",
+            Some(Path::new("/tmp/p.md")),
+        );
+        assert_eq!(
+            argv,
+            [
+                "claude",
+                "--resume",
+                "3f9c2b7e-11aa-42bb-9cde-0123456789ab",
+                "--name",
+                "home/garden",
+                "--append-system-prompt-file",
+                "/tmp/p.md",
+                "--add-dir",
+                "/a",
+                "--mcp-config",
+                ".mcp.json",
+                "--remote-control",
+            ]
+        );
+    }
+
+    #[test]
+    fn claude_fresh_argv_is_exact_through_build_argv() {
+        let argv = build_argv(
+            &claude_representative(),
+            Verb::Fresh,
+            "3f9c2b7e-11aa-42bb-9cde-0123456789ab",
+            Some(Path::new("/tmp/p.md")),
+        );
+        assert_eq!(
+            argv,
+            [
+                "claude",
+                "--session-id",
+                "3f9c2b7e-11aa-42bb-9cde-0123456789ab",
+                "--name",
+                "home/garden",
+                "--append-system-prompt-file",
+                "/tmp/p.md",
+                "--add-dir",
+                "/a",
+                "--mcp-config",
+                ".mcp.json",
+                "--remote-control",
+            ]
+        );
+    }
+
+    fn opencode_campaign() -> Campaign {
+        let mut c = claude_representative();
+        c.kind = AgentKind::Opencode;
+        c.kind_flags.clear();
+        c
+    }
+
+    #[test]
+    fn opencode_fresh_and_resume_name_the_same_session() {
+        let id = "3f9c2b7e-11aa-42bb-9cde-0123456789ab";
+        let fresh = build_argv(&opencode_campaign(), Verb::Fresh, id, None);
+        let resume = build_argv(&opencode_campaign(), Verb::Resume, id, None);
+        assert_eq!(
+            fresh,
+            [
+                "opencode",
+                "--session",
+                "ses_3f9c2b7e11aa42bb9cde0123456789ab"
+            ]
+        );
+        assert_eq!(fresh, resume);
+    }
+
+    #[test]
+    fn opencode_takes_no_claude_only_flags() {
+        let argv = build_argv(
+            &opencode_campaign(),
+            Verb::Fresh,
+            "3f9c2b7e-11aa-42bb-9cde-0123456789ab",
+            Some(Path::new("/tmp/p.md")),
+        );
+        for flag in [
+            "--name",
+            "--add-dir",
+            "--append-system-prompt-file",
+            "--resume",
+        ] {
+            assert!(!argv.contains(&flag.to_string()), "{flag}");
+        }
+    }
+
+    #[test]
+    fn opencode_passes_explicit_kind_flags() {
+        let mut c = opencode_campaign();
+        c.kind_flags.insert("auto".to_string(), Scalar::Bool(true));
+        let argv = build_argv(&c, Verb::Resume, "x", None);
+        assert_eq!(argv, ["opencode", "--session", "ses_x", "--auto"]);
+    }
+
+    #[test]
+    fn opencode_session_id_keeps_an_id_already_prefixed() {
+        assert_eq!(opencode_session_id("ses_abc"), "ses_abc");
     }
 
     #[test]

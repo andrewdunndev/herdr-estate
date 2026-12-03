@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use crate::adapters;
-use crate::campaign::{self, AgentKind, Campaign};
+use crate::campaign::{self, Campaign};
 use crate::config::parse_address;
 use crate::continuity;
 use crate::doubleopen;
@@ -885,7 +885,7 @@ pub(crate) fn resume_with_ids(
         }
     };
 
-    if campaign.kind == AgentKind::Claude {
+    if campaign.kind.uses_claude_session_store() {
         if !doubleopen::transcript_exists(&conversation_id) {
             return Err(EstateError::Guard(format!(
                 "{address}: conversation {}... is recorded but never persisted a transcript",
@@ -997,7 +997,7 @@ pub(crate) fn fresh_with_ids_stop_running(
 fn fresh_registry_guard(campaign: &Campaign, address: &str) -> Result<Option<String>, EstateError> {
     let old_id = continuity::latest_conversation(&campaign.dir);
     if let Some(old_id) = &old_id {
-        if campaign.kind == AgentKind::Claude {
+        if campaign.kind.uses_claude_session_store() {
             if let Some(holder) = doubleopen::registry_holder(old_id) {
                 return Err(EstateError::Guard(format!(
                     "{address}: conversation is open as {holder}. Exit that pane first"
@@ -1013,7 +1013,7 @@ fn stop_registry_guard(
     address: &str,
     old_id: &Option<String>,
 ) -> Result<(), EstateError> {
-    if campaign.kind != AgentKind::Claude {
+    if !campaign.kind.uses_claude_session_store() {
         return Ok(());
     }
     let Some(old_id) = old_id else {
@@ -3358,6 +3358,62 @@ mod tests {
         f.fake.set_response(2, r#"{"result": {}}"#, 0);
         let rc = resume(&f.estates, "home/garden", false).unwrap();
         assert_eq!(rc, 0);
+    }
+
+    #[test]
+    fn resume_on_opencode_needs_no_claude_transcript_and_reopens_the_recorded_session() {
+        let f = make_fixture("opencode");
+        continuity::append(&f.cdir, "3f9c2b7e-11aa-42bb-9cde-0123456789ab").unwrap();
+        f.fake.set_response(0, empty_list(), 0);
+        f.fake.set_response(1, CREATE_OK, 0);
+        f.fake.set_response(2, r#"{"result": {}}"#, 0);
+        let rc = resume(&f.estates, "home/garden", false).unwrap();
+        assert_eq!(rc, 0);
+        let start = f.fake.argv(2);
+        let kind = start.iter().position(|a| a == "--kind").unwrap();
+        assert_eq!(start[kind + 1], "opencode");
+        let sep = start.iter().position(|a| a == "--").unwrap();
+        assert_eq!(
+            start[sep + 1..],
+            ["--session", "ses_3f9c2b7e11aa42bb9cde0123456789ab"]
+        );
+        assert_eq!(continuity::read(&f.cdir).len(), 1);
+    }
+
+    #[test]
+    fn fresh_on_opencode_launches_the_session_it_records() {
+        let f = make_fixture("opencode");
+        f.fake.set_response(0, empty_list(), 0);
+        f.fake.set_response(1, CREATE_OK, 0);
+        f.fake.set_response(2, r#"{"result": {}}"#, 0);
+        assert_eq!(fresh(&f.estates, "home/garden", false).unwrap(), 0);
+        let recorded = continuity::latest_conversation(&f.cdir).unwrap();
+        let start = f.fake.argv(2);
+        let sep = start.iter().position(|a| a == "--").unwrap();
+        assert_eq!(
+            start[sep + 1..],
+            [
+                "--session".to_string(),
+                adapters::opencode_session_id(&recorded)
+            ]
+        );
+    }
+
+    #[test]
+    fn opencode_resume_ignores_a_claude_registry_holder() {
+        let f = make_fixture("opencode");
+        continuity::append(&f.cdir, "old-sid").unwrap();
+        let sessions = crate::paths::home_dir().join(".claude").join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        std::fs::write(
+            sessions.join(format!("{}.json", std::process::id())),
+            serde_json::json!({"sessionId": "old-sid", "name": "garden"}).to_string(),
+        )
+        .unwrap();
+        f.fake.set_response(0, empty_list(), 0);
+        f.fake.set_response(1, CREATE_OK, 0);
+        f.fake.set_response(2, r#"{"result": {}}"#, 0);
+        assert_eq!(resume(&f.estates, "home/garden", false).unwrap(), 0);
     }
 
     #[test]

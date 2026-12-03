@@ -9,6 +9,7 @@ use crate::paths::expand;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentKind {
     Claude,
+    Opencode,
     Other(String),
 }
 
@@ -16,13 +17,23 @@ impl AgentKind {
     pub fn from_name(s: &str) -> Self {
         match s {
             "claude" => AgentKind::Claude,
+            "opencode" => AgentKind::Opencode,
             other => AgentKind::Other(other.to_string()),
         }
+    }
+
+    // Only Claude leaves transcripts and a live-session registry under
+    // ~/.claude for the continuity guards to read. opencode resumes by id
+    // and creates the session when it is absent, so a missing transcript is
+    // no fault and no registry says who holds a session.
+    pub fn uses_claude_session_store(&self) -> bool {
+        *self == AgentKind::Claude
     }
 
     pub fn as_str(&self) -> &str {
         match self {
             AgentKind::Claude => "claude",
+            AgentKind::Opencode => "opencode",
             AgentKind::Other(s) => s,
         }
     }
@@ -385,6 +396,15 @@ mod tests {
         let estates = estates_with(row(&root));
         let c = resolve(&estates, "home/garden").unwrap();
         assert_eq!(c.add_dirs, [a, b]);
+    }
+
+    #[test]
+    fn opencode_agent_name_selects_the_opencode_kind() {
+        assert_eq!(AgentKind::from_name("opencode"), AgentKind::Opencode);
+        assert_eq!(AgentKind::Opencode.as_str(), "opencode");
+        assert!(!AgentKind::Opencode.uses_claude_session_store());
+        assert!(AgentKind::Claude.uses_claude_session_store());
+        assert!(!AgentKind::Other("codex".to_string()).uses_claude_session_store());
     }
 
     #[test]

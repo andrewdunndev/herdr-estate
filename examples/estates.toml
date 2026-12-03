@@ -1,10 +1,11 @@
 [estate.home]
 root = "~/estates/home"        # the repo that holds the campaigns; the only required key
 campaigns = "campaigns"        # directory under root
-agent = "claude"               # default herdr agent kind
+agent = "claude"               # default herdr agent kind: claude or opencode
 paths = ["~/code"]             # extra directories, added before each campaign's own
 prompts = ["prompts/base.md"]  # joined in order, appended to claude's system
-                                # prompt (other kinds get no mapped flags)
+                                # prompt (opencode and other kinds get none; opencode takes its
+                                # instructions from the project's opencode.json)
 env = { }                      # exported into every workspace
 # prepare = ["~/bin/prepare.sh", "--check"]  # argv, no shell; runs in
                                 # the workdir before the workspace is
