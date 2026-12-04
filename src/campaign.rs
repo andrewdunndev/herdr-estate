@@ -10,6 +10,7 @@ use crate::paths::expand;
 pub enum AgentKind {
     Claude,
     Opencode,
+    Pi,
     Other(String),
 }
 
@@ -18,6 +19,7 @@ impl AgentKind {
         match s {
             "claude" => AgentKind::Claude,
             "opencode" => AgentKind::Opencode,
+            "pi" => AgentKind::Pi,
             other => AgentKind::Other(other.to_string()),
         }
     }
@@ -34,6 +36,7 @@ impl AgentKind {
         match self {
             AgentKind::Claude => "claude",
             AgentKind::Opencode => "opencode",
+            AgentKind::Pi => "pi",
             AgentKind::Other(s) => s,
         }
     }
@@ -238,6 +241,16 @@ pub fn resolve(estates: &toml::Table, address: &str) -> Result<Campaign, EstateE
         .unwrap_or_default();
     let mut kind_flags = estate_flags;
     kind_flags.extend(campaign_flags);
+    if kind == AgentKind::Pi {
+        if let Some(key) = kind_flags
+            .keys()
+            .find(|k| matches!(k.as_str(), "no-approve" | "na" | "-na"))
+        {
+            return Err(EstateError::Config(format!(
+                "{address}: pi always runs with --approve so the project's local extensions load; remove '{key}' from the pi table"
+            )));
+        }
+    }
 
     let mut env: BTreeMap<String, String> = BTreeMap::new();
     if let Some(t) = row.get("env").and_then(|v| v.as_table()) {
@@ -408,6 +421,13 @@ mod tests {
     }
 
     #[test]
+    fn pi_agent_name_selects_the_pi_kind() {
+        assert_eq!(AgentKind::from_name("pi"), AgentKind::Pi);
+        assert_eq!(AgentKind::Pi.as_str(), "pi");
+        assert!(!AgentKind::Pi.uses_claude_session_store());
+    }
+
+    #[test]
     fn kind_flags_selected_by_active_kind_only() {
         let d = TempDir::new();
         let root = d.path().join("home");
@@ -425,6 +445,23 @@ mod tests {
         let c = resolve(&estates, "home/garden").unwrap();
         assert_eq!(c.kind_flags.len(), 1);
         assert_eq!(c.kind_flags["remote-control"], Scalar::Bool(true));
+    }
+
+    #[test]
+    fn pi_refuses_a_flag_that_would_ignore_project_extensions() {
+        for key in ["no-approve", "na"] {
+            let d = TempDir::new();
+            let root = d.path().join("home");
+            make_estate(
+                &root,
+                "garden",
+                &format!("---\nagent: pi\npi:\n  {key}: true\n---\n"),
+            );
+            let estates = estates_with(row(&root));
+            let err = resolve(&estates, "home/garden").unwrap_err();
+            assert!(matches!(err, EstateError::Config(_)));
+            assert!(err.to_string().contains("--approve"), "{err}");
+        }
     }
 
     #[test]

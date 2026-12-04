@@ -95,6 +95,33 @@ pub fn opencode_argv(
     argv
 }
 
+// pi opens the current directory's session with the given id and creates it
+// when absent, so fresh and resume differ only in the id. The recorded
+// conversation id is a uuid, which pi accepts as is. --approve always trusts
+// the project's local extensions. --append-system-prompt takes a file path
+// and appends its contents, on every launch, as claude's flag does. pi has no
+// extra-directory flag.
+pub fn pi_argv(
+    campaign: &Campaign,
+    conversation_id: &str,
+    prompt_file: Option<&Path>,
+) -> Vec<String> {
+    let mut argv = vec![
+        "pi".to_string(),
+        "--approve".to_string(),
+        "--session-id".to_string(),
+        conversation_id.to_string(),
+        "--name".to_string(),
+        campaign.address.clone(),
+    ];
+    if let Some(pf) = prompt_file {
+        argv.push("--append-system-prompt".to_string());
+        argv.push(pf.display().to_string());
+    }
+    argv.extend(kind_flags_argv(campaign));
+    argv
+}
+
 pub fn build_argv(
     campaign: &Campaign,
     verb: Verb,
@@ -104,6 +131,7 @@ pub fn build_argv(
     match &campaign.kind {
         AgentKind::Claude => claude_argv(campaign, verb, conversation_id, prompt_file),
         AgentKind::Opencode => opencode_argv(campaign, verb, conversation_id, prompt_file),
+        AgentKind::Pi => pi_argv(campaign, conversation_id, prompt_file),
         AgentKind::Other(name) => {
             eprintln!(
                 "herdr-estate: no adapter for agent kind '{name}', starting with no mapped flags"
@@ -438,5 +466,58 @@ mod tests {
         assert!(!argv.contains(&"--bbb".to_string()));
         let i = argv.iter().position(|a| a == "--ccc").unwrap();
         assert_eq!(argv[i + 1], "val");
+    }
+
+    fn pi_campaign() -> Campaign {
+        let mut c = campaign();
+        c.kind = AgentKind::Pi;
+        c.add_dirs = vec![PathBuf::from("/a")];
+        c
+    }
+
+    #[test]
+    fn pi_fresh_and_resume_open_the_same_session_with_approve_and_the_prompt_file() {
+        let id = "3f9c2b7e-11aa-42bb-9cde-0123456789ab";
+        let expected = [
+            "pi",
+            "--approve",
+            "--session-id",
+            id,
+            "--name",
+            "home/garden",
+            "--append-system-prompt",
+            "/tmp/p.md",
+        ];
+        for verb in [Verb::Fresh, Verb::Resume] {
+            let argv = build_argv(&pi_campaign(), verb, id, Some(Path::new("/tmp/p.md")));
+            assert_eq!(argv, expected);
+        }
+    }
+
+    #[test]
+    fn pi_without_a_prompt_file_omits_the_flag() {
+        let argv = build_argv(&pi_campaign(), Verb::Fresh, "x", None);
+        assert_eq!(
+            argv,
+            [
+                "pi",
+                "--approve",
+                "--session-id",
+                "x",
+                "--name",
+                "home/garden"
+            ]
+        );
+    }
+
+    #[test]
+    fn pi_passes_explicit_kind_flags_after_the_fixed_ones() {
+        let mut c = pi_campaign();
+        c.kind_flags
+            .insert("thinking".to_string(), Scalar::Str("high".to_string()));
+        c.kind_flags
+            .insert("offline".to_string(), Scalar::Bool(true));
+        let argv = build_argv(&c, Verb::Resume, "x", None);
+        assert_eq!(argv[argv.len() - 3..], ["--offline", "--thinking", "high"]);
     }
 }

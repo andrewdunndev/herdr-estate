@@ -3411,6 +3411,45 @@ mod tests {
     }
 
     #[test]
+    fn fresh_and_resume_on_pi_reach_one_session_through_session_id() {
+        let f = make_fixture("pi");
+        f.fake.set_response(0, empty_list(), 0);
+        f.fake.set_response(1, CREATE_OK, 0);
+        f.fake.set_response(2, r#"{"result": {}}"#, 0);
+        assert_eq!(fresh(&f.estates, "home/garden", false).unwrap(), 0);
+        let recorded = continuity::latest_conversation(&f.cdir).unwrap();
+        let prompt_file = prompt::prompt_path("home", "garden");
+        let start = f.fake.argv(2);
+        let kind = start.iter().position(|a| a == "--kind").unwrap();
+        assert_eq!(start[kind + 1], "pi");
+        let sep = start.iter().position(|a| a == "--").unwrap();
+        let expected = [
+            "--approve".to_string(),
+            "--session-id".to_string(),
+            recorded.clone(),
+            "--name".to_string(),
+            "home/garden".to_string(),
+            "--append-system-prompt".to_string(),
+            prompt_file.display().to_string(),
+        ];
+        assert_eq!(start[sep + 1..], expected);
+        let typed = format!("pi {}", shlex_join(&start[sep + 1..]));
+        assert!(typed.len() < 1024, "{} bytes", typed.len());
+        drop(f);
+
+        let g = make_fixture("pi");
+        continuity::append(&g.cdir, &recorded).unwrap();
+        g.fake.set_response(0, empty_list(), 0);
+        g.fake.set_response(1, CREATE_OK, 0);
+        g.fake.set_response(2, r#"{"result": {}}"#, 0);
+        assert_eq!(resume(&g.estates, "home/garden", false).unwrap(), 0);
+        let start = g.fake.argv(2);
+        let sep = start.iter().position(|a| a == "--").unwrap();
+        assert_eq!(start[sep + 1..sep + 4], expected[..3]);
+        assert_eq!(continuity::read(&g.cdir).len(), 1);
+    }
+
+    #[test]
     fn opencode_resume_ignores_a_claude_registry_holder() {
         let f = make_fixture("opencode");
         continuity::append(&f.cdir, "old-sid").unwrap();
