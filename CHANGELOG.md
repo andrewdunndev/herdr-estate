@@ -1,21 +1,16 @@
 # Changelog
 
-## Unreleased
+## v0.5.0 - 2026-12-07
 
-- `agent: pi` in a campaign.md, or `agent = "pi"` on an estate row, now
-  launches the pi coding agent with `--session-id <conversation id>`.
-  pi opens the current directory's session with that id and creates it
-  when absent, so `fresh` starts it and `resume` reopens it with no
-  state beyond `sessions.log`. Every launch passes `--approve`, so the
-  project's local extensions load, and `--name <address>`; a
-  `no-approve` (or `na`) key in the `pi` table is refused as a config
-  error. The composed prompt file goes in through
-  `--append-system-prompt <path>`, which pi reads as a file, on fresh
-  and resume alike. pi has no extra-directory flag, so `paths` are not
-  passed. The Claude-only guards are skipped for pi, and herdr's own pi
-  detection decides when it is ready. A kind block such as
-  `[estate.home.pi]` passes its flags through, so `thinking = "high"`
-  becomes `--thinking high`.
+- **`agent: pi` in a campaign.md, or `agent = "pi"` on an estate row, now
+  launches the pi coding agent.** `fresh` starts it and `resume` reopens
+  the same session through `--session-id`, with no state beyond
+  `sessions.log`. Every launch passes `--approve` so the project's local
+  extensions load, and a `no-approve` key is refused as a config error.
+- The composed prompt goes in through `--append-system-prompt`, and a
+  kind block such as `[estate.home.pi]` passes its flags through, so
+  `thinking = "high"` becomes `--thinking high`. pi has no extra-directory
+  flag, so `paths` are not passed, and the Claude-only guards are skipped.
 
 ## v0.4.0 - 2026-12-03
 
