@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.6.0 - 2026-12-14
+
+- **`resume` now brings the working directory up to its upstream before it
+  launches the agent.** It runs `git fetch origin`, then
+  `git merge --ff-only`, so a change merged to the default branch, a new
+  tool pin for example, reaches every campaign on its next resume.
+- The fast-forward runs only when the tree has no tracked modifications and
+  is not ahead of its upstream, or of `origin`'s default branch when it has
+  none. Untracked files do not count as dirty. A refused fast-forward prints
+  one line and the launch goes on, and `--dry-run` fetches and changes nothing.
+
 ## v0.5.0 - 2026-12-07
 
 - **`agent: pi` in a campaign.md, or `agent = "pi"` on an estate row, now
