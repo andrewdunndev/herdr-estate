@@ -16,6 +16,7 @@ use crate::ownership;
 use crate::progress;
 use crate::prompt;
 use crate::verb::Verb;
+use crate::worktree_sync;
 
 pub const AGENT_START_TIMEOUT_MS: &str = "30000";
 
@@ -725,6 +726,11 @@ fn open_workspace(
     let create_cmd = &create_args(campaign, false);
     let agent_argv = &build_agent_argv(campaign, verb, conversation_id);
     prompt::write_prompt(campaign)?;
+    if verb == Verb::Resume {
+        if let Some(line) = worktree_sync::sync(&campaign.workdir, false) {
+            progress::step(&line);
+        }
+    }
     if let Some(argv) = &campaign.prepare {
         run_prepare(campaign, address, argv)?;
     }
@@ -902,6 +908,9 @@ pub(crate) fn resume_with_ids(
     let (ws, agent_pane) = split_live(check_live_workspace(address)?);
 
     if dry_run {
+        if let Some(line) = worktree_sync::sync(&campaign.workdir, true) {
+            println!("{line}");
+        }
         let agent_argv = build_agent_argv(&campaign, Verb::Resume, &conversation_id);
         let start_cmd = start_args(&campaign, PANE_PLACEHOLDER, &agent_argv);
         let exit_code = dry_run_plan(

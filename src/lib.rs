@@ -19,6 +19,7 @@ mod prompt;
 mod sort;
 mod verb;
 mod verbs;
+mod worktree_sync;
 
 #[cfg(test)]
 pub(crate) mod test_support {
