@@ -199,12 +199,9 @@ mod tests {
         let r = rig();
         commit(&r.origin, "b", "two");
         commit(&r.origin, "c", "three");
-        assert_eq!(
-            sync(&r.clone, false)
-                .unwrap()
-                .ends_with("fast-forwarded 2 commits"),
-            true
-        );
+        assert!(sync(&r.clone, false)
+            .unwrap()
+            .ends_with("fast-forwarded 2 commits"));
         assert_eq!(head(&r.clone), head(&r.origin));
         assert_eq!(sync(&r.clone, false), None);
     }
