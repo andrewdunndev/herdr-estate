@@ -1659,6 +1659,74 @@ mod tests {
         assert!(progress::logged_messages().contains(&"home/garden: prepare ok".to_string()));
     }
 
+    fn git_in(dir: &Path, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+
+    fn workdir_behind_origin(f: &Fixture) -> std::path::PathBuf {
+        let root = f._tmp.path().join("home");
+        let origin = f._tmp.path().join("origin");
+        git_in(&root, &["init", "-q", "-b", "main"]);
+        git_in(&root, &["add", "-A"]);
+        git_in(&root, &["commit", "-q", "-m", "one"]);
+        git_in(
+            f._tmp.path(),
+            &[
+                "clone",
+                "-q",
+                root.to_str().unwrap(),
+                origin.to_str().unwrap(),
+            ],
+        );
+        git_in(
+            &root,
+            &["remote", "add", "origin", origin.to_str().unwrap()],
+        );
+        git_in(&root, &["fetch", "-q", "origin"]);
+        git_in(&root, &["branch", "-u", "origin/main"]);
+        std::fs::write(origin.join("pin"), "2").unwrap();
+        git_in(&origin, &["add", "pin"]);
+        git_in(&origin, &["commit", "-q", "-m", "two"]);
+        root
+    }
+
+    #[test]
+    fn resume_fast_forwards_a_workdir_behind_its_upstream_before_launching() {
+        let f = make_fixture("claude");
+        continuity::append(&f.cdir, "old-sid").unwrap();
+        write_transcript("old-sid");
+        let root = workdir_behind_origin(&f);
+        f.fake.set_response(0, empty_list(), 0);
+        f.fake.set_response(1, CREATE_OK, 0);
+        f.fake.set_response(2, r#"{"result": {}}"#, 0);
+
+        assert_eq!(resume(&f.estates, "home/garden", false).unwrap(), 0);
+        assert!(root.join("pin").exists());
+        assert!(progress::logged_messages().contains(&"home: fast-forwarded 1 commits".to_string()));
+    }
+
+    #[test]
+    fn resume_dry_run_leaves_a_workdir_behind_its_upstream_untouched() {
+        let f = make_fixture("claude");
+        continuity::append(&f.cdir, "old-sid").unwrap();
+        write_transcript("old-sid");
+        let root = workdir_behind_origin(&f);
+        f.fake.set_response(0, empty_list(), 0);
+
+        assert_eq!(resume(&f.estates, "home/garden", true).unwrap(), 0);
+        assert!(!root.join("pin").exists());
+    }
+
     #[test]
     fn resume_prepare_failure_refuses_before_any_close_or_create() {
         let mut f = make_fixture("claude");
