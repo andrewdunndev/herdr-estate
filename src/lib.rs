@@ -9,6 +9,7 @@ mod doubleopen;
 mod errors;
 mod frontmatter;
 mod herdrcli;
+mod lifecycle;
 mod lock;
 mod name;
 mod ownership;

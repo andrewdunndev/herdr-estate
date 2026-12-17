@@ -961,8 +961,19 @@ pub(crate) fn fresh_with_ids(
     dry_run: bool,
 ) -> Result<VerbResult, EstateError> {
     let campaign = campaign::resolve_with(estates, address, !dry_run)?;
+    refuse_without_contract(&campaign, address)?;
     let _lock = (!dry_run).then(|| lock::acquire(address)).transpose()?;
     fresh_resolved(&campaign, address, dry_run)
+}
+
+fn refuse_without_contract(campaign: &Campaign, address: &str) -> Result<(), EstateError> {
+    if campaign.missing_contract.is_empty() {
+        return Ok(());
+    }
+    Err(EstateError::Config(format!(
+        "{address}: a sidecar's campaign.md must carry {} (deliverable: a repo-relative path that is its result; idle_limit: a duration such as 4h)",
+        campaign.missing_contract.join(" and ")
+    )))
 }
 
 fn fresh_resolved(
@@ -988,6 +999,7 @@ pub(crate) fn fresh_with_ids_stop_running(
     address: &str,
 ) -> Result<VerbResult, EstateError> {
     let campaign = campaign::resolve_with(estates, address, true)?;
+    refuse_without_contract(&campaign, address)?;
     let _lock = lock::acquire(address)?;
     let old_id = continuity::latest_conversation(&campaign.dir);
     stop_registry_guard(&campaign, address, &old_id)?;
@@ -1291,6 +1303,7 @@ mod tests {
             kind_flags: BTreeMap::new(),
             env: BTreeMap::from([("K".to_string(), "V".to_string())]),
             prepare: None,
+            missing_contract: Vec::new(),
         }
     }
 
@@ -1800,6 +1813,7 @@ mod tests {
             kind_flags: Default::default(),
             env: Default::default(),
             prepare: None,
+            missing_contract: Vec::new(),
         }
     }
 

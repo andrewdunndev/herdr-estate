@@ -707,3 +707,31 @@ fn create_without_its_address_or_its_brief_exits_2() {
         assert_eq!(run(&f, args, &[]).status.code(), Some(2), "{args:?}");
     }
 }
+
+#[test]
+fn fresh_refuses_a_sidecar_missing_its_birth_contract() {
+    let (f, root) = fixture();
+    make_campaign(
+        &root,
+        "zz-sidecar-a",
+        "---\nagent: pi\ndeliverable: out/x.md\n---\n",
+    );
+    let out = run(&f, &["fresh", "home/zz-sidecar-a", "--dry-run"], &[]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("idle_limit"), "{}", stderr(&out));
+    make_campaign(
+        &root,
+        "zz-sidecar-b",
+        "---\nparent: boss\nidle_limit: 4h\n---\n",
+    );
+    let out = run(&f, &["fresh", "home/zz-sidecar-b", "--dry-run"], &[]);
+    assert!(stderr(&out).contains("deliverable"), "{}", stderr(&out));
+}
+
+#[test]
+fn fresh_leaves_a_non_sidecar_without_a_contract_alone() {
+    let (f, root) = fixture();
+    make_campaign(&root, "garden", "---\n---\n");
+    let out = run(&f, &["fresh", "home/garden", "--dry-run"], &[]);
+    assert!(!stderr(&out).contains("deliverable"), "{}", stderr(&out));
+}

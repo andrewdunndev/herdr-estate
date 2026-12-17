@@ -2,6 +2,7 @@ use crate::config;
 use crate::detach::{self, RowAction};
 use crate::dispatch;
 use crate::errors::EstateError;
+use crate::lifecycle;
 use crate::picker;
 use crate::progress;
 use crate::sort;
@@ -25,6 +26,11 @@ usage: herdr-estate <verb> [options]
                                     opens as a popup
   pick --render-once [--width <n>] [--height <n>]
                                     print one frame, 80x20 by default
+  retire <address> [--dry-run]      archive a finished sidecar: checks, move
+                                    to campaigns/archive on origin, remove
+                                    its worktree, close its workspace
+  sweep [<estate>] [--apply]        classify every sidecar RETIRE, FLAG or
+                                    KEEP; --apply retires only RETIRE rows
   sort                              order herdr's workspaces by label,
                                     ~ first; herdr runs it on every
                                     new workspace
@@ -47,6 +53,14 @@ pub enum Command {
         dry_run: bool,
     },
     List,
+    Retire {
+        address: String,
+        dry_run: bool,
+    },
+    Sweep {
+        estate: Option<String>,
+        apply: bool,
+    },
     Create {
         address: String,
         brief: String,
@@ -107,10 +121,34 @@ pub fn parse_args(argv: &[String]) -> Result<Command, ParseError> {
             })
         }
         "create" => parse_create(rest),
+        "retire" | "sweep" => {
+            let mut word: Option<String> = None;
+            let mut flag = false;
+            let own = if verb == "retire" { "--dry-run" } else { "--apply" };
+            for a in rest {
+                if a == own {
+                    flag = true;
+                } else if a.starts_with('-') || word.is_some() {
+                    return Err(ParseError {
+                        message: format!("unrecognized arguments: {a}"),
+                    });
+                } else {
+                    word = Some(a.clone());
+                }
+            }
+            if verb == "retire" {
+                let address = word.ok_or_else(|| ParseError {
+                    message: "the following arguments are required: address".to_string(),
+                })?;
+                Ok(Command::Retire { address, dry_run: flag })
+            } else {
+                Ok(Command::Sweep { estate: word, apply: flag })
+            }
+        }
         "pick" => parse_pick(rest),
         other => Err(ParseError {
             message: format!(
-                "argument verb: invalid choice: {other:?} (choose from 'resume', 'fresh', 'list', 'create', 'pick', 'sort')"
+                "argument verb: invalid choice: {other:?} (choose from 'resume', 'fresh', 'list', 'create', 'retire', 'sweep', 'pick', 'sort')"
             ),
         }),
     }
@@ -253,6 +291,14 @@ fn dispatch(cmd: Command) -> Result<i32, EstateError> {
                 println!("{}", verbs::format_row(row));
             }
             Ok(0)
+        }
+        Command::Retire { address, dry_run } => {
+            let estates = config::load_estates(None)?;
+            lifecycle::retire(&estates, &address, dry_run)
+        }
+        Command::Sweep { estate, apply } => {
+            let estates = config::load_estates(None)?;
+            lifecycle::sweep(&estates, estate.as_deref(), apply)
         }
         Command::Create {
             address,

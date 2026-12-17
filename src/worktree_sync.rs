@@ -13,7 +13,7 @@ pub(crate) enum Outcome {
     Skipped(String),
 }
 
-fn git(dir: &Path, args: &[&str], timeout: Duration) -> Option<Output> {
+pub(crate) fn git(dir: &Path, args: &[&str], timeout: Duration) -> Option<Output> {
     let mut child = Command::new("git")
         .arg("-C")
         .arg(dir)

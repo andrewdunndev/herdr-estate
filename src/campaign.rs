@@ -58,6 +58,7 @@ pub struct Campaign {
     pub kind_flags: BTreeMap<String, Scalar>,
     pub env: BTreeMap<String, String>,
     pub prepare: Option<Vec<String>>,
+    pub missing_contract: Vec<String>,
 }
 
 fn rooted(root: &Path, p: &str) -> PathBuf {
@@ -183,6 +184,64 @@ fn estate_dirs<'a>(
             .unwrap_or(crate::config::DEFAULT_CAMPAIGNS_DIR),
     );
     Ok((row, root, campaigns))
+}
+
+pub const SIDECAR_PREFIXES: [&str; 2] = ["zz-sidecar-", "sidecar-"];
+
+pub fn is_sidecar(name: &str, fm: &BTreeMap<String, frontmatter::Value>) -> bool {
+    SIDECAR_PREFIXES.iter().any(|p| name.starts_with(p))
+        || fm
+            .get("parent")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.is_empty())
+}
+
+fn fm_text<'a>(fm: &'a BTreeMap<String, frontmatter::Value>, key: &str) -> Option<&'a str> {
+    fm.get(key)
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+}
+
+pub fn deliverable(fm: &BTreeMap<String, frontmatter::Value>) -> Option<String> {
+    fm_text(fm, "deliverable").map(str::to_string)
+}
+
+pub fn idle_limit(fm: &BTreeMap<String, frontmatter::Value>) -> Option<std::time::Duration> {
+    fm_text(fm, "idle_limit").and_then(parse_duration)
+}
+
+pub fn parse_duration(s: &str) -> Option<std::time::Duration> {
+    let s = s.trim();
+    let split = s.find(|c: char| !c.is_ascii_digit())?;
+    let (n, unit) = s.split_at(split);
+    let n: u64 = n.parse().ok()?;
+    let secs = match unit.trim() {
+        "s" => 1,
+        "m" => 60,
+        "h" => 3600,
+        "d" => 86400,
+        "w" => 604800,
+        _ => return None,
+    };
+    Some(std::time::Duration::from_secs(n * secs))
+}
+
+pub fn missing_contract(name: &str, fm: &BTreeMap<String, frontmatter::Value>) -> Vec<String> {
+    if !is_sidecar(name, fm) {
+        return Vec::new();
+    }
+    let mut missing = Vec::new();
+    if deliverable(fm).is_none() {
+        missing.push("deliverable".to_string());
+    }
+    if idle_limit(fm).is_none() {
+        missing.push("idle_limit".to_string());
+    }
+    missing
+}
+
+pub fn estate_root(estates: &toml::Table, estate_name: &str) -> Result<PathBuf, EstateError> {
+    estate_dirs(estates, estate_name).map(|(_, root, _)| root)
 }
 
 pub fn campaigns_dir(estates: &toml::Table, estate_name: &str) -> Result<PathBuf, EstateError> {
@@ -312,7 +371,7 @@ pub fn resolve_with(
     Ok(Campaign {
         address: address.to_string(),
         estate: estate_name,
-        name: campaign_name,
+        name: campaign_name.clone(),
         dir: cdir,
         workdir: root.clone(),
         kind,
@@ -322,6 +381,7 @@ pub fn resolve_with(
         kind_flags,
         env,
         prepare,
+        missing_contract: missing_contract(&campaign_name, &fm),
     })
 }
 
