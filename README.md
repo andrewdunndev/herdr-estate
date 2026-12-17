@@ -69,6 +69,13 @@ runs `sort` on every new workspace, keeping the workspace list in label
 order, `~` first; the picker's Sort spaces row and the
 `herdr-estate.sort` action run it on demand.
 
+A sidecar's `campaign.md` carries `deliverable:` and `idle_limit:`.
+`herdr-estate retire <address>` archives a finished sidecar once its
+deliverable is on origin, and `herdr-estate sweep [<estate>]` classifies
+every sidecar RETIRE, FLAG or KEEP; `--apply` retires the RETIRE rows.
+A sidecar names its checkout with a `worktree:` path, so `retire` can
+remove it.
+
 ## Develop
 
 Review, CI and releases run on

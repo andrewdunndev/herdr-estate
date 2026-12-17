@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.8.0 - 2026-12-17
+
+- **A sidecar now ends as well as starts: `retire` archives a finished one
+  and `sweep` finds the ones to retire.** A sidecar is a campaign named
+  `zz-sidecar-*` or `sidecar-*`, or one whose `campaign.md` has `parent:`.
+  `retire <estate>/<campaign>` refuses unless the deliverable is on origin's
+  default branch, its worktree is clean and not ahead, and nothing under the
+  campaign dir is modified or untracked at the root; then it lands the move
+  to `archive/` from a detached worktree, removes the worktree and branch,
+  and closes the workspace. `sweep` lists every sidecar as RETIRE, FLAG or
+  KEEP by idle time, the latest of the last origin commit touching the
+  campaign dir and the newest file in its worktree, and `--apply` retires
+  only the RETIRE rows.
+- **`fresh` refuses a sidecar whose `campaign.md` lacks `deliverable:` or
+  `idle_limit:`.** The deliverable is a repo-relative path that is the
+  sidecar's result and the idle limit a duration such as `4h`; the error
+  names the missing key. Sidecars without them still resume, and `sweep`
+  flags them rather than retiring them.
+
 ## v0.7.0 - 2026-12-16
 
 - **`paths` entries already covered by an added ancestor directory are no
