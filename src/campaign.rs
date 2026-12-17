@@ -5,6 +5,8 @@ use crate::config::{parse_address, DEFAULT_AGENT_KIND};
 use crate::errors::EstateError;
 use crate::frontmatter::{self, Scalar};
 use crate::paths::expand;
+use crate::progress;
+use crate::worktree_sync;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AgentKind {
@@ -187,20 +189,38 @@ pub fn campaigns_dir(estates: &toml::Table, estate_name: &str) -> Result<PathBuf
     estate_dirs(estates, estate_name).map(|(_, _, campaigns)| campaigns)
 }
 
+#[cfg(test)]
 pub fn resolve(estates: &toml::Table, address: &str) -> Result<Campaign, EstateError> {
+    resolve_with(estates, address, false)
+}
+
+pub fn resolve_with(
+    estates: &toml::Table,
+    address: &str,
+    fetch: bool,
+) -> Result<Campaign, EstateError> {
     let (estate_name, campaign_name) = parse_address(address)?;
     let (row, root, campaigns) = estate_dirs(estates, &estate_name)?;
     let cdir = campaigns.join(&campaign_name);
     let md = cdir.join("campaign.md");
-    if !md.is_file() {
+    let from_ref = worktree_sync::upstream_file(&root, &md, fetch);
+    if !md.is_file() && from_ref.is_none() {
         return Err(EstateError::Config(format!(
             "no campaign at {}. Create {} first",
             cdir.display(),
             md.display()
         )));
     }
-    let text = std::fs::read_to_string(&md)
-        .map_err(|e| EstateError::Config(format!("could not read {}: {e}", md.display())))?;
+    let text = match from_ref {
+        Some((text, target)) => {
+            if std::fs::read_to_string(&md).ok().as_deref() != Some(text.as_str()) {
+                progress::step(&format!("{address}: read campaign.md from {target}"));
+            }
+            text
+        }
+        None => std::fs::read_to_string(&md)
+            .map_err(|e| EstateError::Config(format!("could not read {}: {e}", md.display())))?,
+    };
     let fm = frontmatter::parse_frontmatter(&text);
 
     let kind_str = fm
@@ -480,6 +500,85 @@ mod tests {
         );
         let c = resolve(&estates_with(r), "home/garden").unwrap();
         assert_eq!(c.add_dirs, [top]);
+    }
+
+    #[test]
+    fn a_frontmatter_change_landed_upstream_takes_effect_without_a_pull() {
+        let d = TempDir::new();
+        let state = d.path().join("state");
+        let _env = crate::test_support::EnvGuard::set(&[(
+            "HERDR_PLUGIN_STATE_DIR",
+            state.to_str().unwrap(),
+        )]);
+        let origin = d.path().join("origin");
+        let root = d.path().join("home");
+        let run = |dir: &Path, args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "t")
+                .env("GIT_AUTHOR_EMAIL", "t@example.invalid")
+                .env("GIT_COMMITTER_NAME", "t")
+                .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
+                .status()
+                .unwrap()
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        let (a, b) = (d.path().join("a"), d.path().join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        make_estate(&origin, "garden", "---\n---\n");
+        run(&origin, &["init", "-q", "-b", "main"]);
+        run(&origin, &["add", "."]);
+        run(&origin, &["commit", "-q", "-m", "one"]);
+        run(
+            d.path(),
+            &[
+                "clone",
+                "-q",
+                origin.to_str().unwrap(),
+                root.to_str().unwrap(),
+            ],
+        );
+        make_estate(
+            &origin,
+            "garden",
+            &format!("---\npaths: [{}]\n---\n", a.display()),
+        );
+        run(&origin, &["commit", "-qam", "two"]);
+        make_estate(
+            &origin,
+            "weeds",
+            &format!("---\npaths: [{}]\n---\n", b.display()),
+        );
+        run(&origin, &["add", "."]);
+        run(&origin, &["commit", "-q", "-m", "three"]);
+        let estates = estates_with(row(&root));
+        assert!(resolve_with(&estates, "home/garden", false)
+            .unwrap()
+            .add_dirs
+            .is_empty());
+        assert_eq!(
+            resolve_with(&estates, "home/garden", true)
+                .unwrap()
+                .add_dirs,
+            [a]
+        );
+        assert_eq!(
+            resolve_with(&estates, "home/weeds", true).unwrap().add_dirs,
+            [b]
+        );
+        std::fs::write(
+            root.join("campaigns/garden/campaign.md"),
+            "---\npaths: []\n---\n",
+        )
+        .unwrap();
+        assert!(resolve_with(&estates, "home/garden", true)
+            .unwrap()
+            .add_dirs
+            .is_empty());
     }
 
     #[test]

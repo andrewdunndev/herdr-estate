@@ -880,7 +880,7 @@ pub(crate) fn resume_with_ids(
     address: &str,
     dry_run: bool,
 ) -> Result<VerbResult, EstateError> {
-    let campaign = campaign::resolve(estates, address)?;
+    let campaign = campaign::resolve_with(estates, address, !dry_run)?;
     let _lock = (!dry_run).then(|| lock::acquire(address)).transpose()?;
     let conversation_id = continuity::latest_conversation(&campaign.dir);
     let conversation_id = match conversation_id {
@@ -960,7 +960,7 @@ pub(crate) fn fresh_with_ids(
     address: &str,
     dry_run: bool,
 ) -> Result<VerbResult, EstateError> {
-    let campaign = campaign::resolve(estates, address)?;
+    let campaign = campaign::resolve_with(estates, address, !dry_run)?;
     let _lock = (!dry_run).then(|| lock::acquire(address)).transpose()?;
     fresh_resolved(&campaign, address, dry_run)
 }
@@ -987,7 +987,7 @@ pub(crate) fn fresh_with_ids_stop_running(
     estates: &toml::Table,
     address: &str,
 ) -> Result<VerbResult, EstateError> {
-    let campaign = campaign::resolve(estates, address)?;
+    let campaign = campaign::resolve_with(estates, address, true)?;
     let _lock = lock::acquire(address)?;
     let old_id = continuity::latest_conversation(&campaign.dir);
     stop_registry_guard(&campaign, address, &old_id)?;

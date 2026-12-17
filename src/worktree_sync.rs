@@ -3,6 +3,7 @@ use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(60);
+const READ_FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Outcome {
@@ -129,6 +130,37 @@ fn describe(dir: &Path, outcome: &Outcome, dry_run: bool) -> Option<String> {
         )),
         (Outcome::Skipped(why), _) => Some(format!("{name}: not updated, {why}")),
     }
+}
+
+// A file the working tree has not touched is read from the upstream ref, so a
+// change landed elsewhere takes effect without fast-forwarding the root. A
+// file that is modified, untracked, or absent from the ref reads from disk.
+pub(crate) fn upstream_file(root: &Path, file: &Path, fetch: bool) -> Option<(String, String)> {
+    if git_ok(root, &["rev-parse", "--is-inside-work-tree"]).as_deref() != Some("true") {
+        return None;
+    }
+    let upstream = git_ok(root, &["rev-parse", "--abbrev-ref", "@{upstream}"])?;
+    let prefix = git_ok(root, &["rev-parse", "--show-prefix"])?;
+    let rel = format!("{prefix}{}", file.strip_prefix(root).ok()?.to_str()?);
+    if fetch {
+        let _ = git(root, &["fetch", "--quiet"], READ_FETCH_TIMEOUT);
+    }
+    if file.is_file() {
+        git_ok(root, &["cat-file", "-e", &format!("HEAD:{rel}")])?;
+        let status = git_ok(root, &["status", "--porcelain", "--", &rel])?;
+        if !status.is_empty() {
+            return None;
+        }
+    }
+    let shown = git(
+        root,
+        &["show", &format!("{upstream}:{rel}")],
+        Duration::from_secs(30),
+    )?;
+    if !shown.status.success() {
+        return None;
+    }
+    Some((String::from_utf8(shown.stdout).ok()?, upstream))
 }
 
 pub(crate) fn sync(dir: &Path, dry_run: bool) -> Option<String> {
@@ -274,5 +306,70 @@ mod tests {
     fn a_directory_outside_any_worktree_is_ignored() {
         let tmp = TempDir::new();
         assert_eq!(sync(tmp.path(), false), None);
+    }
+
+    fn commit_in(dir: &Path, rel: &str, body: &str) {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        commit(dir, rel, body);
+    }
+
+    #[test]
+    fn an_untouched_file_reads_from_the_upstream_after_a_fetch() {
+        let r = rig();
+        commit_in(&r.origin, "c/campaign.md", "old");
+        run(&r.clone, &["pull", "-q"]);
+        commit_in(&r.origin, "c/campaign.md", "new");
+        let file = r.clone.join("c/campaign.md");
+        let (text, target) = upstream_file(&r.clone, &file, true).unwrap();
+        assert_eq!((text.as_str(), target.as_str()), ("new", "origin/main"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+    }
+
+    #[test]
+    fn without_a_fetch_the_last_fetched_ref_is_read() {
+        let r = rig();
+        commit_in(&r.origin, "c/campaign.md", "old");
+        run(&r.clone, &["pull", "-q"]);
+        commit_in(&r.origin, "c/campaign.md", "new");
+        let file = r.clone.join("c/campaign.md");
+        let (text, _) = upstream_file(&r.clone, &file, false).unwrap();
+        assert_eq!(text, "old");
+    }
+
+    #[test]
+    fn a_file_absent_from_the_tree_but_on_the_upstream_is_read_from_it() {
+        let r = rig();
+        commit_in(&r.origin, "c/campaign.md", "landed");
+        let file = r.clone.join("c/campaign.md");
+        assert!(!file.exists());
+        let (text, _) = upstream_file(&r.clone, &file, true).unwrap();
+        assert_eq!(text, "landed");
+    }
+
+    #[test]
+    fn a_modified_or_untracked_file_reads_from_the_tree() {
+        let r = rig();
+        commit_in(&r.origin, "c/campaign.md", "old");
+        run(&r.clone, &["pull", "-q"]);
+        commit_in(&r.origin, "c/campaign.md", "new");
+        let file = r.clone.join("c/campaign.md");
+        std::fs::write(&file, "edited").unwrap();
+        assert_eq!(upstream_file(&r.clone, &file, true), None);
+        let fresh = r.clone.join("d/campaign.md");
+        std::fs::create_dir_all(fresh.parent().unwrap()).unwrap();
+        std::fs::write(&fresh, "mine").unwrap();
+        assert_eq!(upstream_file(&r.clone, &fresh, true), None);
+    }
+
+    #[test]
+    fn a_repo_without_an_upstream_or_outside_git_reads_nothing() {
+        let tmp = TempDir::new();
+        let file = tmp.path().join("campaign.md");
+        std::fs::write(&file, "x").unwrap();
+        assert_eq!(upstream_file(tmp.path(), &file, false), None);
+        run(tmp.path(), &["init", "-q", "-b", "main"]);
+        commit(tmp.path(), "campaign.md", "x");
+        assert_eq!(upstream_file(tmp.path(), &file, false), None);
     }
 }
