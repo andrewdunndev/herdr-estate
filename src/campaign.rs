@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::config::{parse_address, DEFAULT_AGENT_KIND};
 use crate::errors::EstateError;
@@ -65,6 +65,21 @@ fn rooted(root: &Path, p: &str) -> PathBuf {
     } else {
         root.join(ep)
     }
+}
+
+fn normalize(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir if out.file_name().is_some() => {
+                out.pop();
+            }
+            Component::ParentDir if out.has_root() => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 fn toml_str_array(row: &toml::Table, key: &str) -> Vec<String> {
@@ -204,18 +219,28 @@ pub fn resolve(estates: &toml::Table, address: &str) -> Result<Campaign, EstateE
 
     let estate_paths = non_empty_strings(toml_str_array(row, "paths"));
     let campaign_paths = non_empty_strings(frontmatter_str_list(&fm, "paths"));
+    let mut wanted: Vec<PathBuf> = Vec::new();
+    for p in estate_paths.iter().chain(campaign_paths.iter()) {
+        let rp = normalize(&rooted(&root, p));
+        if !wanted.contains(&rp) {
+            wanted.push(rp);
+        }
+    }
+    let covered: Vec<bool> = wanted
+        .iter()
+        .map(|d| wanted.iter().any(|o| o != d && d.starts_with(o)))
+        .collect();
     let mut add_dirs: Vec<PathBuf> = Vec::new();
     let mut missing_add_dirs: Vec<PathBuf> = Vec::new();
-    for p in estate_paths.iter().chain(campaign_paths.iter()) {
-        let rp = rooted(&root, p);
-        if add_dirs.contains(&rp) || missing_add_dirs.contains(&rp) {
+    for (rp, covered) in wanted.into_iter().zip(covered) {
+        if covered {
             continue;
         }
-        if !rp.exists() {
+        if rp.exists() {
+            add_dirs.push(rp);
+        } else {
             missing_add_dirs.push(rp);
-            continue;
         }
-        add_dirs.push(rp);
     }
 
     let prepare = estate_prepare(row, &estate_name)?;
@@ -409,6 +434,52 @@ mod tests {
         let estates = estates_with(row(&root));
         let c = resolve(&estates, "home/garden").unwrap();
         assert_eq!(c.add_dirs, [a, b]);
+    }
+
+    #[test]
+    fn a_path_under_an_added_ancestor_is_dropped() {
+        let d = TempDir::new();
+        let root = d.path().join("home");
+        let top = d.path().join("top");
+        let inner = top.join("inner");
+        let other = d.path().join("other");
+        for p in [&inner, &other] {
+            std::fs::create_dir_all(p).unwrap();
+        }
+        let fm = format!(
+            "---\npaths: [{}, {}, {}, {}/../other, {}]\n---\n",
+            inner.display(),
+            other.display(),
+            top.display(),
+            top.display(),
+            top.join("gone").display(),
+        );
+        make_estate(&root, "garden", &fm);
+        let estates = estates_with(row(&root));
+        let c = resolve(&estates, "home/garden").unwrap();
+        assert_eq!(c.add_dirs, [other, top]);
+        assert!(c.missing_add_dirs.is_empty());
+    }
+
+    #[test]
+    fn an_estate_path_covers_a_campaign_path_beneath_it() {
+        let d = TempDir::new();
+        let root = d.path().join("home");
+        let top = d.path().join("top");
+        let inner = top.join("inner");
+        std::fs::create_dir_all(&inner).unwrap();
+        make_estate(
+            &root,
+            "garden",
+            &format!("---\npaths: [{}]\n---\n", inner.display()),
+        );
+        let mut r = row(&root);
+        r.insert(
+            "paths".to_string(),
+            toml::Value::Array(vec![toml::Value::String(top.display().to_string())]),
+        );
+        let c = resolve(&estates_with(r), "home/garden").unwrap();
+        assert_eq!(c.add_dirs, [top]);
     }
 
     #[test]
