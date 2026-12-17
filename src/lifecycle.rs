@@ -127,7 +127,10 @@ pub fn fetch(est: &Estate) -> Result<(), EstateError> {
 
 pub fn load_sidecar(est: &Estate, name: &str) -> Option<Sidecar> {
     let md = est.campaigns.join(name).join("campaign.md");
-    let text = std::fs::read_to_string(md).ok()?;
+    let text = match worktree_sync::upstream_file(&est.root, &md, false) {
+        Some((text, _)) => text,
+        None => std::fs::read_to_string(md).ok()?,
+    };
     let fm = frontmatter::parse_frontmatter(&text);
     if !campaign::is_sidecar(name, &fm) {
         return None;
@@ -190,6 +193,27 @@ pub fn ensure_sidecar_worktree(campaign: &campaign::Campaign) -> Result<(), Esta
     Ok(())
 }
 
+fn origin_campaign_names(est: &Estate) -> Vec<String> {
+    let Ok(listing) = git(
+        &est.root,
+        &["ls-tree", "-r", "--name-only", &est.ref_name, "--", &est.rel],
+    ) else {
+        return Vec::new();
+    };
+    listing
+        .lines()
+        .filter_map(|l| l.strip_prefix(&format!("{}/", est.rel)))
+        .filter_map(|l| l.strip_suffix("/campaign.md"))
+        .filter(|n| !n.contains('/'))
+        .map(str::to_string)
+        .collect()
+}
+
+fn campaign_exists(est: &Estate, name: &str) -> bool {
+    est.campaigns.join(name).join("campaign.md").is_file()
+        || on_origin(est, &format!("{}/campaign.md", rel_path(est, name)))
+}
+
 fn campaign_names(est: &Estate) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(&est.campaigns)
         .map(|rd| {
@@ -199,7 +223,9 @@ fn campaign_names(est: &Estate) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default();
+    names.extend(origin_campaign_names(est));
     names.sort();
+    names.dedup();
     names
 }
 
@@ -360,7 +386,7 @@ pub fn idle_since(est: &Estate, sc: &Sidecar) -> Option<SystemTime> {
 fn parent_gap(est: &Estate, sc: &Sidecar) -> Option<String> {
     let parent = sc.fm.get("parent").and_then(|v| v.as_str())?;
     let parent = parent.rsplit('/').next().unwrap_or(parent);
-    if est.campaigns.join(parent).join("campaign.md").is_file() {
+    if campaign_exists(est, parent) {
         None
     } else if est.campaigns.join("archive").join(parent).is_dir() {
         Some(format!("parent campaign {parent} is archived"))
@@ -886,6 +912,42 @@ mod tests {
             "campaigns/archive/zz-sidecar-a/campaign.md"
         ));
         assert!(!on_origin(&r.est, "campaigns/zz-sidecar-a/campaign.md"));
+    }
+
+    fn land_from_elsewhere(r: &Rig, name: &str, fm: &str) {
+        let other = r._tmp.path().join("other");
+        sh(r._tmp.path(), &["clone", "-q", "origin.git", "other"], OLD);
+        write(&other, &format!("campaigns/{name}/campaign.md"), fm);
+        write(&other, "out/result.md", "done");
+        sh(&other, &["add", "-A"], OLD);
+        sh(&other, &["commit", "-qm", "x"], OLD);
+        sh(&other, &["push", "-q", "origin", "main"], OLD);
+        sh(&r.root, &["branch", "--set-upstream-to=origin/main"], OLD);
+        sh(&r.root, &["fetch", "-q", "origin"], OLD);
+        write(&r.root, &format!("campaigns/{name}/sessions.log"), "");
+        assert!(!r.root.join(format!("campaigns/{name}/campaign.md")).exists());
+    }
+
+    #[test]
+    fn retire_finds_a_sidecar_present_on_origin_but_absent_from_the_root_tree() {
+        let r = rig();
+        land_from_elsewhere(&r, "zz-sidecar-a", &contract("out/result.md", "1h"));
+        let found = sc(&r, "zz-sidecar-a");
+        assert!(failures_of(&r, &found)
+            .iter()
+            .all(|f| !f.contains("not on origin/main")));
+    }
+
+    fn failures_of(r: &Rig, sc: &Sidecar) -> Vec<String> {
+        retire_failures(&r.est, sc, &BTreeMap::new())
+    }
+
+    #[test]
+    fn sweep_lists_a_sidecar_present_on_origin_but_absent_from_the_root_tree() {
+        let r = rig();
+        land_from_elsewhere(&r, "zz-sidecar-a", &contract("out/result.md", "1h"));
+        let rows = sweep_rows(&r.est, &[], SystemTime::now());
+        assert!(rows.iter().any(|x| x.address == "home/zz-sidecar-a"));
     }
 
     fn class_of(r: &Rig, name: &str) -> (Class, String) {

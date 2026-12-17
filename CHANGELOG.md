@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.9.1 - 2026-12-17
+
+- **`retire` and `sweep` now see a sidecar whose `campaign.md` exists only on
+  origin.** Both read the campaign from origin's default branch when the root
+  checkout lags and its copy is absent or unmodified, the way `fresh` and
+  `resume` do, so a root that cannot fast-forward no longer refuses a sidecar
+  as "not a sidecar campaign on disk" or drops it from the sweep.
+
 ## v0.9.0 - 2026-12-17
 
 - **A sidecar now launches in `<root>/.claude/worktrees/<campaign>`, cut from
