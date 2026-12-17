@@ -723,6 +723,7 @@ fn open_workspace(
     verb: Verb,
     conversation_id: &str,
 ) -> Result<(String, String), EstateError> {
+    crate::lifecycle::ensure_sidecar_worktree(campaign)?;
     let create_cmd = &create_args(campaign, false);
     let agent_argv = &build_agent_argv(campaign, verb, conversation_id);
     prompt::write_prompt(campaign)?;

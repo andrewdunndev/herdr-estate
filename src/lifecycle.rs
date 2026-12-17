@@ -143,13 +143,51 @@ pub fn load_sidecar(est: &Estate, name: &str) -> Option<Sidecar> {
             } else {
                 est.root.join(p)
             }
-        });
+        })
+        .or_else(|| Some(campaign::sidecar_worktree(&est.root, name)));
     Some(Sidecar {
         name: name.to_string(),
         address: format!("{}/{name}", est.name),
         fm,
         worktree,
     })
+}
+
+/// A sidecar launches in `<root>/.claude/worktrees/<name>`, cut from origin's
+/// default branch when absent, so its writes never land in the shared root.
+pub fn ensure_sidecar_worktree(campaign: &campaign::Campaign) -> Result<(), EstateError> {
+    let wd = &campaign.workdir;
+    let parts: Vec<_> = wd.components().rev().take(3).collect();
+    let is_sidecar_dir = parts.len() == 3
+        && parts[1].as_os_str() == "worktrees"
+        && parts[2].as_os_str() == ".claude";
+    if !is_sidecar_dir || wd.is_dir() {
+        return Ok(());
+    }
+    let root = wd
+        .parent()
+        .and_then(Path::parent)
+        .and_then(Path::parent)
+        .ok_or_else(|| EstateError::Config(format!("no repo root above {}", wd.display())))?;
+    let (ref_name, _) = default_ref(root).ok_or_else(|| {
+        EstateError::Config(format!(
+            "{}: no origin default branch to cut {} from",
+            root.display(),
+            wd.display()
+        ))
+    })?;
+    let _ = git(root, &["fetch", "origin"]);
+    let path = wd.to_string_lossy().into_owned();
+    let branch = format!("sidecar/{}", campaign.name);
+    let made = git(root, &["worktree", "add", "-b", &branch, &path, &ref_name])
+        .or_else(|_| git(root, &["worktree", "add", &path, &branch]))
+        .or_else(|_| git(root, &["worktree", "add", "--detach", &path, &ref_name]));
+    made.map_err(EstateError::Protocol)?;
+    progress::step(&format!(
+        "{}: created worktree {path} from {ref_name}",
+        campaign.address
+    ));
+    Ok(())
 }
 
 fn campaign_names(est: &Estate) -> Vec<String> {
@@ -891,5 +929,29 @@ mod tests {
         let now = "2099-01-01T00:00:00Z";
         add_sidecar(&r, "zz-sidecar-a", &contract("out/result.md", "9999d"), now);
         assert_eq!(class_of(&r, "zz-sidecar-a").0, Class::Keep);
+    }
+
+    #[test]
+    fn a_sidecar_launches_in_a_worktree_cut_from_origin_and_a_plain_campaign_in_the_root() {
+        let r = rig();
+        let state = r._tmp.path().join("state");
+        let _g = crate::test_support::EnvGuard::set(&[(
+            "HERDR_PLUGIN_STATE_DIR",
+            state.to_str().unwrap(),
+        )]);
+        add_sidecar(&r, "zz-sidecar-a", &contract("out/result.md", "1h"), OLD);
+        add_sidecar(&r, "plain", "---\n---\n", OLD);
+        let estates: toml::Table =
+            toml::from_str(&format!("[home]\nroot = {:?}\n", r.root.to_string_lossy())).unwrap();
+        let plain = campaign::resolve(&estates, "home/plain").unwrap();
+        assert_eq!(plain.workdir, r.root);
+        let c = campaign::resolve(&estates, "home/zz-sidecar-a").unwrap();
+        let wt = r.root.join(".claude/worktrees/zz-sidecar-a");
+        assert_eq!(c.workdir, wt);
+        ensure_sidecar_worktree(&c).unwrap();
+        assert!(wt.join("campaigns/boss/campaign.md").is_file());
+        let head = git(&wt, &["rev-parse", "HEAD"]).unwrap();
+        let origin = git(&r.root, &["rev-parse", "origin/main"]).unwrap();
+        assert_eq!(head, origin);
     }
 }

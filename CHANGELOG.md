@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.9.0 - 2026-12-17
+
+- **A sidecar now launches in `<root>/.claude/worktrees/<campaign>`, cut from
+  origin's default branch when absent.** `fresh` and `resume` create it, so
+  the sidecar's writes land in its own checkout instead of the shared root.
+  `retire` removes this worktree unless `worktree:` names another.
+
 ## v0.8.0 - 2026-12-17
 
 - **A sidecar now ends as well as starts: `retire` archives a finished one

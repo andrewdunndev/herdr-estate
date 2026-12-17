@@ -188,6 +188,18 @@ fn estate_dirs<'a>(
 
 pub const SIDECAR_PREFIXES: [&str; 2] = ["zz-sidecar-", "sidecar-"];
 
+pub fn sidecar_worktree(root: &Path, name: &str) -> PathBuf {
+    root.join(".claude").join("worktrees").join(name)
+}
+
+fn workdir_for(root: &Path, name: &str, fm: &BTreeMap<String, frontmatter::Value>) -> PathBuf {
+    if is_sidecar(name, fm) {
+        sidecar_worktree(root, name)
+    } else {
+        root.to_path_buf()
+    }
+}
+
 pub fn is_sidecar(name: &str, fm: &BTreeMap<String, frontmatter::Value>) -> bool {
     SIDECAR_PREFIXES.iter().any(|p| name.starts_with(p))
         || fm
@@ -373,7 +385,7 @@ pub fn resolve_with(
         estate: estate_name,
         name: campaign_name.clone(),
         dir: cdir,
-        workdir: root.clone(),
+        workdir: workdir_for(&root, &campaign_name, &fm),
         kind,
         add_dirs,
         missing_add_dirs,

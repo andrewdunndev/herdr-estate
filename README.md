@@ -73,8 +73,9 @@ A sidecar's `campaign.md` carries `deliverable:` and `idle_limit:`.
 `herdr-estate retire <address>` archives a finished sidecar once its
 deliverable is on origin, and `herdr-estate sweep [<estate>]` classifies
 every sidecar RETIRE, FLAG or KEEP; `--apply` retires the RETIRE rows.
-A sidecar names its checkout with a `worktree:` path, so `retire` can
-remove it.
+A sidecar launches in `<root>/.claude/worktrees/<campaign>`, cut from
+origin's default branch when absent; `worktree:` names another checkout
+for `retire` to remove.
 
 ## Develop
 
