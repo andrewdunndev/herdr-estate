@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.7.0 - 2026-12-16
+
+- **`paths` entries already covered by an added ancestor directory are no
+  longer passed as their own `--add-dir`.** Each redundant new path stalled a
+  Claude Code launch on a folder-trust prompt. Paths are normalised after
+  `~` expansion, and the survivors keep their order of first appearance.
+- **`fresh` and `resume` read `campaign.md` from the root's upstream ref when
+  the working copy has not touched it.** A change landed from another
+  checkout now takes effect without fast-forwarding the root first. A
+  modified or untracked file reads from disk, a fetch is quiet and limited
+  to 10 seconds, and one line says when the ref was used.
+
 ## v0.6.0 - 2026-12-14
 
 - **`resume` now brings the working directory up to its upstream before it
