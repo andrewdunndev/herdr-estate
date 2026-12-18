@@ -196,7 +196,14 @@ pub fn ensure_sidecar_worktree(campaign: &campaign::Campaign) -> Result<(), Esta
 fn origin_campaign_names(est: &Estate) -> Vec<String> {
     let Ok(listing) = git(
         &est.root,
-        &["ls-tree", "-r", "--name-only", &est.ref_name, "--", &est.rel],
+        &[
+            "ls-tree",
+            "-r",
+            "--name-only",
+            &est.ref_name,
+            "--",
+            &est.rel,
+        ],
     ) else {
         return Vec::new();
     };
@@ -925,7 +932,10 @@ mod tests {
         sh(&r.root, &["branch", "--set-upstream-to=origin/main"], OLD);
         sh(&r.root, &["fetch", "-q", "origin"], OLD);
         write(&r.root, &format!("campaigns/{name}/sessions.log"), "");
-        assert!(!r.root.join(format!("campaigns/{name}/campaign.md")).exists());
+        assert!(!r
+            .root
+            .join(format!("campaigns/{name}/campaign.md"))
+            .exists());
     }
 
     #[test]

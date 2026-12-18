@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.9.2 - 2026-12-18
+
+- **Release pipeline passes again.** v0.9.1 never published because the lint job
+  rejected unformatted code in `src/lifecycle.rs`; it is now `cargo fmt` clean.
+
 ## v0.9.1 - 2026-12-17
 
 - **`retire` and `sweep` now see a sidecar whose `campaign.md` exists only on
