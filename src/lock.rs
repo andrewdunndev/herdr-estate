@@ -113,6 +113,13 @@ mod tests {
         (d, g)
     }
 
+    // Take a lock this test just dropped. A child another test is starting
+    // shares every open file until it execs, so the lock can outlive the
+    // drop by a moment; hold waits that out.
+    fn retake(address: &str) -> std::io::Result<FileLock> {
+        hold(&lock_path(address))
+    }
+
     #[test]
     fn a_held_lock_refuses_a_second_taker_naming_its_pid_and_frees_on_drop() {
         let (_d, _g) = isolated();
@@ -124,7 +131,7 @@ mod tests {
         );
         assert!(acquire("home/attic").is_ok());
         drop(held);
-        assert!(acquire("home/garden").is_ok());
+        assert!(retake("home/garden").is_ok());
     }
 
     #[test]
@@ -134,7 +141,7 @@ mod tests {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         for contents in ["", "garbage", "1 2 3", "99999999"] {
             std::fs::write(&path, contents).unwrap();
-            let lock = acquire("home/garden").unwrap();
+            let lock = retake("home/garden").unwrap();
             assert_eq!(
                 std::fs::read_to_string(&path).unwrap(),
                 std::process::id().to_string()

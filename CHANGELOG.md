@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+- **Release binaries and their SLSA provenance are signed with the dunn.dev
+  estate key instead of keyless.** Verify a release after v0.9.2 with
+  `cosign verify-blob --key estate.pub --insecure-ignore-tlog=true --bundle
+  <binary>.bundle <binary>`, where `estate.pub` is
+  [containers/estate.pub](https://gitlab.com/dunn.dev/pipeline/-/blob/main/containers/estate.pub)
+  in dunn.dev/pipeline. v0.9.2 and earlier stay keyless-signed: replace the
+  two key flags with `--certificate-oidc-issuer https://gitlab.com
+  --certificate-identity
+  https://gitlab.com/dunn.dev/herdr-estate//.gitlab-ci.yml@refs/tags/<tag>`.
+- **The provenance file is now `<binary>.bundle`, was
+  `<binary>.sigstore.json`,** in the `provenance` package. The GitHub release
+  carries the release files, with the provenance as
+  `<binary>.provenance.bundle`.
+
 ## v0.9.2 - 2026-12-18
 
 - **Release pipeline passes again.** v0.9.1 never published because the lint job
