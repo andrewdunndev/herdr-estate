@@ -814,6 +814,9 @@ mod tests {
             OLD,
         );
         sh(tmp.path(), &["clone", "-q", "origin.git", "root"], OLD);
+        // retire's own commit takes its identity from the repo; CI has no global one.
+        sh(&root, &["config", "user.name", "t"], OLD);
+        sh(&root, &["config", "user.email", "t@example.com"], OLD);
         sh(&root, &["checkout", "-q", "-b", "main"], OLD);
         write(&root, "campaigns/boss/campaign.md", "---\n---\n");
         commit_all(&root, OLD);
