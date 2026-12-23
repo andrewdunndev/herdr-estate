@@ -20,32 +20,32 @@ stages:
 include:
   # cargo fmt --check + cargo clippy -D warnings via the catalog's
   # pinned ci-rust image.
-  - component: gitlab.com/dunn.dev/pipeline/rust-lint@5
+  - component: gitlab.com/dunn.dev/pipeline/rust-lint@6
 
   # cargo build + cargo test on every push and merge request.
-  - component: gitlab.com/dunn.dev/pipeline/rust-build@5
+  - component: gitlab.com/dunn.dev/pipeline/rust-build@6
     inputs:
       package_path: .
 
   # cargo-audit vulnerability scan (overridden below to allow_failure: false).
-  - component: gitlab.com/dunn.dev/pipeline/rust-audit@5
+  - component: gitlab.com/dunn.dev/pipeline/rust-audit@6
 
   # Tag-only: signed binaries, SBOMs, provenance, GitLab Release.
-  - component: gitlab.com/dunn.dev/pipeline/rust-release-binary@5
+  - component: gitlab.com/dunn.dev/pipeline/rust-release-binary@6
     inputs:
       binary_name: herdr-estate
       package_name: herdr-estate
 
-  - component: gitlab.com/dunn.dev/pipeline/rust-sbom@5
+  - component: gitlab.com/dunn.dev/pipeline/rust-sbom@6
     inputs:
       package_name: herdr-estate
 
-  - component: gitlab.com/dunn.dev/pipeline/slsa-attest@5
+  - component: gitlab.com/dunn.dev/pipeline/slsa-attest@6
 
-  - component: gitlab.com/dunn.dev/pipeline/release-create@5
+  - component: gitlab.com/dunn.dev/pipeline/release-create@6
     inputs:
       package_name: herdr-estate
-  - component: gitlab.com/dunn.dev/pipeline/github-release@5
+  - component: gitlab.com/dunn.dev/pipeline/github-release@6
     inputs:
       github_repo: andrewdunndev/herdr-estate
 
